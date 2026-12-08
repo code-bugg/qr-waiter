@@ -114,6 +114,11 @@ Waiter session creation is protected by Auth0 bearer tokens. Configure `Auth0:Do
 `Auth0:Audience` for ASP.NET Core, and the matching `VITE_AUTH0_*` values for Vite. The Auth0
 API must grant the `create:sessions` permission to waiter tokens. Enable RBAC and Add Permissions in the Access Token on that API. Allow `http://localhost:5173` in the SPA application’s callback URLs, logout URLs and web origins; production origins need equivalent settings.
 
+The database migration seeds `waiter` and `admin` in `staff_roles` and provides `staff_users` to
+map Auth0 subjects to one role. Existing subjects are not assigned automatically because their
+role cannot be inferred safely from session records. The API still checks Auth0 permissions
+directly; database role assignments are not yet used for authorization.
+
 `POST /api/table-sessions` accepts `{ "tableId": 1 }`. A session has one stable GUID. Repeating
 the request returns the same authenticated waiter's active session; the QR can be rendered or
 printed again without changing the GUID. A request for a table owned by another active waiter

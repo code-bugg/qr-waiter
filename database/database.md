@@ -160,6 +160,40 @@ stores information about a customer's active or previous table sessions.
 | `order_id` | BIGINT | Yes | Associated order, if one exists |
 | `waiter_user_id` | BIGINT | Yes | Associated waiter, if one exists |
 
+## Staff roles
+
+DbUp applies migration `007_create_staff_roles.sql` on backend startup. It seeds the supported
+roles, `waiter` and `admin`, and creates `staff_users` to map an Auth0 subject to exactly one role.
+The Auth0 subject is the staff-user primary key; changing the `staff_role_id` changes that user's
+role.
+
+Existing `waiter_auth0_subject` values are intentionally not copied into `staff_users`: session
+records do not say whether the subject belongs to a waiter or an admin. Assign a role only after
+the exact Auth0 `sub` has been verified. For example:
+
+```sql
+INSERT INTO staff_users (auth0_subject, staff_role_id)
+SELECT 'AUTH0_SUBJECT_HERE', staff_role_id
+FROM staff_roles
+WHERE role_name = 'waiter';
+```
+
+The database stores the role mapping, but the API still authorizes using Auth0 permission claims;
+the role table is not yet used by backend authorization.
+
+### table: `staff_roles`
+Contains the supported staff role names. `role_name` is unique and constrained to `waiter` or
+`admin`.
+
+### table: `staff_users`
+Maps one authenticated staff identity to one role.
+
+| Column | Type | Nullable | Description |
+|---|---|---|---|
+| `auth0_subject` | VARCHAR(255) | No | Auth0 subject identifier; primary key |
+| `staff_role_id` | SMALLINT | No | Foreign key to `staff_roles` |
+| `created_at` | TIMESTAMPTZ | No | When this role mapping was created |
+
 ### constraints
 - `table_session_id` is the primary key.
 - `session_guid` must be unique and cannot be NULL.
