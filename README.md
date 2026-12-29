@@ -1,6 +1,6 @@
 # QR Waiter — first session iteration
 
-An anonymous customer opens `/session/{guid}` and lands on the TableBell customer home. Its table number and session summary come from ASP.NET Core and PostgreSQL. Invalid links and lookup failures show an error page. The design mockups remain available at the frontend root; menu, orders, waiter requests and payment interactions still use demonstration data, without preview banners in the UI.
+An anonymous customer opens `/session/{guid}` and lands on the TableBell customer home. Its table number and session summary come from ASP.NET Core and PostgreSQL. Invalid links and lookup failures show an error page. The root is customer-only QR guidance; `/staff` is the separate staff entry. `/waiter` uses Auth0 and API-confirmed permissions; `/admin` awaits backend authorization support. Menu, orders, waiter requests and payment interactions still use demonstration data. See [the Auth0 frontend review](docs/auth0-frontend-review.md) for completed work and remaining requirements.
 
 ## Repository
 
@@ -55,7 +55,7 @@ curl http://localhost:5001/health
 curl http://localhost:5001/api/table-sessions/550e8400-e29b-41d4-a716-446655440001
 ```
 
-Known records return 200; malformed GUIDs return 400, unknown GUIDs 404, and database-operation failures 500. See the documented health/expiration limitations below.
+Known records return 200; malformed GUIDs return 400, unknown GUIDs 404, and database-operation failures 500. PostgreSQL determines expiration for active sessions whose expiration time is at or before the current database time, while health checks now execute a `SELECT 1` round trip before reporting healthy.
 
 ## Run the frontend
 
@@ -72,7 +72,7 @@ On PowerShell use `Copy-Item .env.example .env.local` instead of `cp` if needed.
 
 Open http://localhost:5173/session/550e8400-e29b-41d4-a716-446655440001 . The URL simulates scanning a QR code. The frontend forwards its same-origin API request to the local backend; `frontend/.env.local` can override `BACKEND_URL`. Restart the frontend after changing it. Keep both processes running.
 
-## Checks and known limitations
+## Checks
 
 ```bash
 cd frontend
@@ -80,9 +80,45 @@ npm test
 npm run build
 ```
 
-- [API contract and manual scenarios](docs/table-session-api.md)
-- [Backend fixes to hand off](docs/backend-handoff.md)
+- [API contract and manual scenarios](docs/UI-table-session-iteration-1.md)
+- [Backend fixes to hand off](docs/backend-issues-iteration-1.md)
 
-Two backend issues remain: database-driven expiration is not implemented, and a warmed pooled connection can make `/health` return 200 during a database outage. The UI displays the backend's status unchanged. The full first-iteration definition of done is not met until these fixes and the team's remaining backend tests/clean-clone checks are complete.
+The database now resolves session expiry on the server side, and the health endpoint verifies a real PostgreSQL round trip before returning healthy. Auth0 waiter sign-in, authenticated session creation/reopening and QR generation are implemented. Cloud deployment, persisted orders/requests, admin authorization and closing a visit after confirmed payment remain pending.
 
-Cloud deployment, HTTPS setup, accounts, session writes, orders and real QR generation remain outside this iteration.
+## Auth0 environment setup
+
+Frontend variables belong in `frontend/.env.local`; ASP.NET Core variables must be exported in the
+shell or configured with User Secrets. `.env.example` files are templates and are not loaded by
+Vite or ASP.NET Core automatically.
+
+Create `frontend/.env.local` with the Auth0 application domain, SPA client ID, and API audience.
+The domain must contain no scheme or trailing path:
+
+```dotenv
+VITE_AUTH0_DOMAIN=example.auth0.com
+VITE_AUTH0_CLIENT_ID=your-spa-client-id
+VITE_AUTH0_AUDIENCE=https://qr-waiter-api
+```
+
+Restart Vite after changing `.env.local`. Configure the same audience and the Auth0 API domain in
+the backend, then grant the `create:sessions` permission to waiter users:
+
+```bash
+dotnet user-secrets set "Auth0:Domain" "example.auth0.com" --project backend/backend.csproj
+dotnet user-secrets set "Auth0:Audience" "https://qr-waiter-api" --project backend/backend.csproj
+```
+
+## Auth0 and table sessions
+
+Waiter session creation is protected by Auth0 bearer tokens. Configure `Auth0:Domain` and
+`Auth0:Audience` for ASP.NET Core, and the matching `VITE_AUTH0_*` values for Vite. The Auth0
+API must grant the `create:sessions` permission to waiter tokens. Enable RBAC and Add Permissions in the Access Token on that API. Allow `http://localhost:5173` in the SPA application’s callback URLs, logout URLs and web origins; production origins need equivalent settings.
+
+`POST /api/table-sessions` accepts `{ "tableId": 1 }`. A session has one stable GUID. Repeating
+the request returns the same authenticated waiter's active session; the QR can be rendered or
+printed again without changing the GUID. A request for a table owned by another active waiter
+returns `409 Conflict`. Expired sessions become new sessions only after the table's previous
+session expires.
+
+The frontend uses `qrcode.react` to render that GUID as `/session/{guid}` at the current origin.
+QR images and links are derived presentation data; they are not stored by the backend.
